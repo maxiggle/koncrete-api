@@ -1,0 +1,45 @@
+{
+  "name": "OpenRouter AI Completion Gateway",
+  "api_id": "openrouter-llm-api",
+  "org_id": "koncrete-org",
+  "use_keyless": false,
+  "auth": {
+    "auth_header_name": "Authorization",
+    "use_param": false,
+    "use_cookie": false
+  },
+  "definition": {
+    "location": "header",
+    "key": "x-api-version"
+  },
+  "version_data": {
+    "not_versioned": true,
+    "versions": {
+      "Default": {
+        "name": "Default",
+        "use_extended_paths": true
+      }
+    }
+  },
+  "proxy": {
+    "listen_path": "/ai/",
+    "target_url": "http://middleware-go:8080/",
+    "strip_listen_path": true
+  },
+  "active": true,
+  "enable_batch_request_support": false,
+  "enable_ip_whitelisting": false,
+  "allowed_ips": [],
+  "CORS": {
+    "enable": true,
+    "allowed_origins": ["*"],
+    "allowed_methods": ["GET", "POST", "OPTIONS"],
+    "allowed_headers": [
+      "Origin",
+      "Accept",
+      "Content-Type",
+      "Authorization",
+      "X-PII-Policy"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "developer_free_tier": {
+    "rate": 100,
+    "per": 60,
+    "quota_max": -1,
+    "quota_renewal_rate": -1,
+    "access_rights": {
+      "openrouter-llm-api": {
+        "api_name": "OpenRouter AI Completion Gateway",
+        "api_id": "openrouter-llm-api",
+        "versions": ["Default"]
+      }
+    },
+    "org_id": "koncrete-org",
+    "name": "Developer Free Tier"
+  }
+}
