@@ -6,49 +6,57 @@ A token-aware AI Gateway and Developer Experience (DX) platform designed for mic
 
 ## 🏛️ Architecture Overview
 
-```
-                         ┌───────────────────┐
-                         │      Client       │
-                         │  Web / CLI / App  │
-                         └─────────┬─────────┘
-                                   │ Bearer Developer Key (Tyk Auth)
-                                   ▼
-                         ┌───────────────────┐
-                         │    Tyk Gateway    │ ── [Port 8080 /ai/]
-                         │                   │
-                         │ • Developer Auth  │
-                         │ • Quota & Limits  │
-                         │ • Policy Matcher  │
-                         └─────────┬─────────┘
-                                   │
-                                   ▼
-                         ┌───────────────────┐
-                         │  Custom Go        │ ── [Port 8085]
-                         │  Middleware       │
-                         │                   │
-                         │ • BPE Token Count │
-                         │ • Token TPM Limit │
-                         │ • PII Detection   │
-                         │ • Prometheus Exp. │
-                         └─────────┬─────────┘
-                                   │ Sanitized Prompt & Developer Context
-                                   ▼
-                         ┌───────────────────┐
-                         │  NestJS Service   │ ── [Port 3005]
-                         │                   │
-                         │ • OpenRouter Int. │
-                         │ • Streaming SSE   │
-                         │ • Usage Collector │
-                         │ • Swagger Docs    │
-                         └────┬─────────┬────┘
-                              │         │
-               LLM Completion │         │ Records Usage & Telemetry
-                              ▼         ▼
-                 ┌────────────────┐   ┌───────────────┬───────────────┐
-                 │   OpenRouter   │   │  PostgreSQL   │  Prometheus   │
-                 │  Free / Paid   │   │  Usage Logs   │  (:9090) &    │
-                 │     Models     │   │   (:5432)     │Grafana (:3002)│
-                 └────────────────┘   └───────────────┴───────────────┘
+```mermaid
+flowchart TD
+    subgraph ClientLayer["1. Client Application Layer"]
+        Client["📱 AI Client / Developer App<br>• Web / CLI / Agent / Microservice"]
+    end
+
+    subgraph EdgeGateway["2. Tyk API Management Layer (:8080)"]
+        TykGW["🛡️ Tyk API Gateway<br>• Bearer Token Authentication<br>• Rate Limiting & Quota Enforcement<br>• Dynamic Policy Matching (Developer Tiers)<br>• Reverse Proxy Routing (/ai/)"]
+        TykPortal["🌐 Tyk Developer Portal (:3001)<br>• API Catalog & OpenAPI Spec<br>• Pricing Plans & Self-Service Key Requests"]
+        TykPortal -.->|Publishes Policies| TykGW
+    end
+
+    subgraph MiddlewareLayer["3. Custom Go Middleware Layer (:8085)"]
+        direction TB
+        TokenMid["⚡ 1. Token Budget Engine<br>• BPE Token Estimation (tiktoken heuristics)<br>• Distributed TPM Check (Redis)<br>• Allow / Reject (429)"]
+        PIIMid["🔒 2. PII Guard & Sanitizer<br>• Detects Emails, Credit Cards (Luhn), SSNs, Nigerian NINs<br>• Enforcement: REDACT / BLOCK (422) / AUDIT<br>• Forwards Sanitized Payload"]
+        UsageMid["📊 3. Usage & Telemetry Interceptor<br>• Captures Request Latency & Tokens<br>• Emits Prometheus Metrics<br>• Settles Final Token Quotas"]
+        TokenMid --> PIIMid --> UsageMid
+    end
+
+    subgraph BackendLayer["4. Core Application API (:3005)"]
+        NestJS["🚀 TypeScript API (NestJS)<br>• Usage Service & Budget Calculator<br>• Server-Sent Events (SSE Streaming)<br>• OpenRouter Provider Adapter<br>• Swagger Interactive Docs (/docs)"]
+    end
+
+    subgraph StorageUpstream["5. Data Persistence & Upstream LLMs"]
+        Postgres[("🗄️ PostgreSQL (:5432)<br>• Developer Accounts<br>• Token Usage Records<br>• Historical Request Logs")]
+        Redis[("⚡ Redis (:6379)<br>• Distributed TPM Counters<br>• Monthly Quota Cache<br>• Tyk Session Storage")]
+        OpenRouter["🧠 OpenRouter LLM Gateway<br>• Model Routing & Fallbacks"]
+        LLM["🤖 Free / Paid LLM Models<br>(e.g. nvidia/nemotron-3.5-lightning:free)"]
+    end
+
+    subgraph ObservabilityLayer["6. Observability & Monitoring"]
+        Prometheus["📈 Prometheus (:9090)<br>• Time-series Scraper<br>• Latency & TPM Metrics"]
+        Grafana["📊 Grafana Dashboard (:3002)<br>• Real-time Throughput<br>• Token Consumption & PII Audits"]
+    end
+
+    %% Connections
+    Client -->|HTTPS + Bearer API Key| TykGW
+    TykGW -->|Forward Sanitized Request| TokenMid
+    UsageMid -->|Proxied Request & Trace Context| NestJS
+    
+    NestJS -->|Store Request Logs| Postgres
+    NestJS -->|Proxy LLM Completion| OpenRouter
+    OpenRouter --> LLM
+    
+    TokenMid -.->|Distributed Atomic Counters| Redis
+    TykGW -.->|Session Validation & Quotas| Redis
+
+    UsageMid -.->|Export /metrics| Prometheus
+    NestJS -.->|Export /metrics| Prometheus
+    Prometheus -->|Data Source| Grafana
 ```
 
 ---
