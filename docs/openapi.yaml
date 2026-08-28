@@ -1,0 +1,155 @@
+openapi: 3.0.0
+info:
+  title: Koncrete AI Developer Gateway API
+  description: Token-aware AI Gateway with Nigerian NIN/PII sanitization, TPM rate limiting, and OpenRouter upstream proxy.
+  version: 1.0.0
+servers:
+  - url: http://localhost:8080/ai
+    description: Tyk API Gateway (Live Gateway)
+  - url: http://localhost:8085
+    description: Go Middleware (Direct)
+  - url: http://localhost:3005
+    description: NestJS AI Service (Direct)
+paths:
+  /v1/chat/completions:
+    post:
+      tags:
+        - AI Completions
+      summary: Creates a model response for the given chat conversation
+      description: Proxies request to OpenRouter with automatic Nigerian NIN/PII sanitization and token-aware rate limiting.
+      parameters:
+        - name: X-PII-Policy
+          in: header
+          required: false
+          description: PII handling mode (REDACT, BLOCK, AUDIT)
+          schema:
+            type: string
+            enum: [REDACT, BLOCK, AUDIT]
+            default: REDACT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompletionDto'
+            example:
+              model: nvidia/nemotron-3.5-lightning:free
+              messages:
+                - role: system
+                  content: You are a helpful AI assistant.
+                - role: user
+                  content: Hello! My email is dev@koncrete.ai and NIN is 58493021948
+      responses:
+        '200':
+          description: Successful chat completion response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  choices:
+                    type: array
+                    items:
+                      type: object
+                  usage:
+                    type: object
+                    properties:
+                      prompt_tokens:
+                        type: integer
+                      completion_tokens:
+                        type: integer
+                      total_tokens:
+                        type: integer
+        '401':
+          description: Missing or unauthorized developer API Key
+        '422':
+          description: Prompt blocked due to sensitive PII/NIN policy
+        '429':
+          description: Developer Token-per-Minute or monthly budget exceeded
+      security:
+        - bearer: []
+
+  /api/v1/budget:
+    get:
+      tags:
+        - Usage & Observability
+      summary: Queries developer remaining token budget and monthly consumption
+      responses:
+        '200':
+          description: Current token budget status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  monthlyBudget:
+                    type: integer
+                    example: 1000000
+                  usedTokens:
+                    type: integer
+                    example: 42000
+                  remainingTokens:
+                    type: integer
+                    example: 958000
+      security:
+        - bearer: []
+
+  /metrics:
+    get:
+      tags:
+        - Usage & Observability
+      summary: Prometheus metrics endpoint for Grafana/Prometheus scraper
+      responses:
+        '200':
+          description: Prometheus plain text formatted metrics
+          content:
+            text/plain:
+              schema:
+                type: string
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: API Key
+      description: Enter your Tyk developer API key (e.g. koc_live_...)
+  schemas:
+    ChatMessageDto:
+      type: object
+      required:
+        - role
+        - content
+      properties:
+        role:
+          type: string
+          example: user
+        content:
+          type: string
+          example: Hello world
+        name:
+          type: string
+          example: Alice
+    CompletionDto:
+      type: object
+      properties:
+        model:
+          type: string
+          example: nvidia/nemotron-3.5-lightning:free
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatMessageDto'
+        prompt:
+          type: string
+        max_tokens:
+          type: integer
+          example: 500
+        temperature:
+          type: number
+          example: 0.7
+        stream:
+          type: boolean
+          example: false

@@ -1,0 +1,82 @@
+services:
+  # Custom Go Middleware (Token Estimator, Token-aware rate limiting, Nigerian NIN/PII filter)
+  middleware-go:
+    build:
+      context: ./middleware-go
+      dockerfile: Dockerfile
+    container_name: koncrete-middleware-go
+    ports:
+      - "8085:8085"
+    environment:
+      - PORT=8085
+      - REDIS_URL=redis://host.docker.internal:6379/0
+      - BACKEND_SERVICE_URL=http://nestjs-api:3000
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+      - DEFAULT_MODEL=${DEFAULT_MODEL:-nvidia/nemotron-3.5-lightning:free}
+      - MOCK_MODE=${MOCK_MODE:-false}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      - nestjs-api
+    networks:
+      - koncrete-net
+
+  # NestJS AI Service (OpenRouter upstream proxy, streaming, usage logging to PostgreSQL)
+  nestjs-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: koncrete-nestjs-api
+    ports:
+      - "3005:3000"
+    environment:
+      - PORT=3000
+      - DATABASE_URL=postgres://postgres:postgres@host.docker.internal:5432/koncrete?sslmode=disable
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENROUTER_BASE_URL=https://openrouter.ai/api/v1
+      - DEFAULT_MODEL=${DEFAULT_MODEL:-nvidia/nemotron-3.5-lightning:free}
+      - MOCK_MODE=${MOCK_MODE:-false}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - koncrete-net
+
+  # Prometheus (Scrapes metrics from Go Middleware & NestJS API)
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: koncrete-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks:
+      - koncrete-net
+
+  # Grafana (Visualizes Latency, Tokens, PII detections, and Costs)
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: koncrete-grafana
+    ports:
+      - "3002:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    networks:
+      - koncrete-net
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  koncrete-net:
+    driver: bridge
