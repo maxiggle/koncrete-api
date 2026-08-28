@@ -1,0 +1,64 @@
+{
+  "_id": "6a90f36542649000012f6c62",
+  "id": "6a90f36542649000012f6c62",
+  "name": "Koncrete AI Developer Tier",
+  "org_id": "6a9064c542649000012f6c58",
+  "rate": 1,
+  "per": 60,
+  "quota_max": 1,
+  "quota_renewal_rate": 60,
+  "quota_remaining": 1,
+  "quota_renews": 60,
+  "throttle_interval": -1,
+  "throttle_retry_limit": -1,
+  "max_query_depth": -1,
+  "access_rights": {
+    "10d7081a46ac4589527080cf70e7143d": {
+      "api_name": "Kocrete AI Developer Gateway API",
+      "api_id": "10d7081a46ac4589527080cf70e7143d",
+      "versions": [
+        ""
+      ],
+      "allowed_urls": [],
+      "restricted_types": [],
+      "allowed_types": [],
+      "limit": null,
+      "field_access_rights": [],
+      "disable_introspection": false,
+      "allowance_scope": ""
+    }
+  },
+  "hmac_enabled": false,
+  "enable_http_signature_validation": false,
+  "active": true,
+  "is_inactive": false,
+  "tags": [
+    "developer",
+    "ai-gateway",
+    "free-tier"
+  ],
+  "key_expires_in": 0,
+  "post_expiry_action": "delete",
+  "post_expiry_grace_period": 0,
+  "partitions": {
+    "quota": true,
+    "rate_limit": true,
+    "complexity": false,
+    "acl": true,
+    "per_api": false
+  },
+  "last_updated": "1787884389",
+  "meta_data": {
+    "plan": "Developer Free Tier",
+    "price_monthly_usd": 0,
+    "description": "Standard Developer Access with 100 req/min and 100k monthly requests"
+  },
+  "graphql_access_rights": null,
+  "smoothing": {
+    "enabled": false,
+    "threshold": 500,
+    "trigger": 0.8,
+    "step": 100,
+    "delay": 30
+  }
+}

@@ -1,0 +1,476 @@
+{
+  "oas": {
+    "components": {
+      "schemas": {
+        "ChatMessageDto": {
+          "properties": {
+            "content": {
+              "description": "The contents of the message",
+              "example": "Explain quantum computing in simple terms.",
+              "type": "object"
+            },
+            "name": {
+              "description": "An optional name for the participant",
+              "example": "Alice",
+              "type": "string"
+            },
+            "role": {
+              "description": "The role of the messages author (system, user, assistant, tool)",
+              "example": "user",
+              "type": "string"
+            }
+          },
+          "required": [
+            "role",
+            "content"
+          ],
+          "type": "object"
+        },
+        "CompletionDto": {
+          "properties": {
+            "max_tokens": {
+              "description": "The maximum number of tokens to generate in the completion",
+              "example": 500,
+              "type": "number"
+            },
+            "messages": {
+              "description": "A list of messages comprising the conversation so far",
+              "items": {
+                "$ref": "#/components/schemas/ChatMessageDto"
+              },
+              "type": "array"
+            },
+            "model": {
+              "description": "ID of the model to use (e.g. nvidia/nemotron-3.5-lightning:free, meta-llama/llama-3.3-70b-instruct)",
+              "example": "nvidia/nemotron-3.5-lightning:free",
+              "type": "string"
+            },
+            "prompt": {
+              "description": "The prompt to generate completions for (legacy text completions)",
+              "example": "Once upon a time",
+              "type": "object"
+            },
+            "stream": {
+              "description": "If set, partial message deltas will be sent as Server-Sent Events (SSE)",
+              "example": false,
+              "type": "boolean"
+            },
+            "temperature": {
+              "description": "Sampling temperature between 0 and 2",
+              "example": 0.7,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "securitySchemes": {
+        "authToken": {
+          "in": "header",
+          "name": "Authorization",
+          "type": "apiKey"
+        },
+        "bearer": {
+          "bearerFormat": "API Key",
+          "description": "Enter your Tyk developer API key (e.g. koc_live_...)",
+          "scheme": "bearer",
+          "type": "http"
+        }
+      }
+    },
+    "info": {
+      "contact": {},
+      "description": "Token-aware AI Gateway with Nigerian NIN/PII sanitization, TPM rate limiting, and OpenRouter upstream proxy.",
+      "title": "Kocrete AI Developer Gateway API",
+      "version": "1.0.0"
+    },
+    "openapi": "3.0.0",
+    "paths": {
+      "/api/v1/budget": {
+        "get": {
+          "operationId": "UsageController_getBudget",
+          "parameters": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "example": {
+                      "monthlyBudget": 1000000,
+                      "remainingTokens": 958000,
+                      "usedTokens": 42000
+                    }
+                  }
+                }
+              },
+              "description": "Current token budget status"
+            }
+          },
+          "summary": "Queries developer remaining token budget and monthly consumption",
+          "tags": [
+            "Usage \u0026 Observability"
+          ]
+        }
+      },
+      "/chat/completions": {
+        "post": {
+          "description": "Proxies request to OpenRouter with automatic Nigerian NIN/PII sanitization and token-aware rate limiting.",
+          "operationId": "LlmController_chatCompletions[1]",
+          "parameters": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "header",
+              "name": "x-api-key",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "header",
+              "name": "x-request-id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "description": "PII handling mode: REDACT (default), BLOCK (returns 422), or AUDIT",
+              "in": "header",
+              "name": "X-PII-Policy",
+              "schema": {
+                "example": "REDACT",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionDto"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful chat completion response"
+            },
+            "401": {
+              "description": "Missing or unauthorized developer API Key"
+            },
+            "422": {
+              "description": "Prompt blocked due to sensitive PII/NIN policy"
+            },
+            "429": {
+              "description": "Developer Token-per-Minute or monthly budget exceeded"
+            }
+          },
+          "summary": "Creates a model response for the given chat conversation",
+          "tags": [
+            "AI Completions"
+          ]
+        }
+      },
+      "/completions": {
+        "post": {
+          "operationId": "LlmController_completions[1]",
+          "parameters": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "header",
+              "name": "x-api-key",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "header",
+              "name": "x-request-id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionDto"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful completion response"
+            }
+          },
+          "summary": "Creates a completion for the provided prompt and parameters (legacy)",
+          "tags": [
+            "AI Completions"
+          ]
+        }
+      },
+      "/metrics": {
+        "get": {
+          "operationId": "UsageController_getMetrics",
+          "responses": {
+            "200": {
+              "description": "Prometheus plain text formatted metrics"
+            }
+          },
+          "summary": "Prometheus metrics endpoint for Grafana/Prometheus scraper",
+          "tags": [
+            "Usage \u0026 Observability"
+          ]
+        }
+      },
+      "/v1/chat/completions": {
+        "post": {
+          "description": "Proxies request to OpenRouter with automatic Nigerian NIN/PII sanitization and token-aware rate limiting.",
+          "operationId": "LlmController_chatCompletions[0]",
+          "parameters": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "header",
+              "name": "x-api-key",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "header",
+              "name": "x-request-id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "description": "PII handling mode: REDACT (default), BLOCK (returns 422), or AUDIT",
+              "in": "header",
+              "name": "X-PII-Policy",
+              "schema": {
+                "example": "REDACT",
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionDto"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful chat completion response"
+            },
+            "401": {
+              "description": "Missing or unauthorized developer API Key"
+            },
+            "422": {
+              "description": "Prompt blocked due to sensitive PII/NIN policy"
+            },
+            "429": {
+              "description": "Developer Token-per-Minute or monthly budget exceeded"
+            }
+          },
+          "summary": "Creates a model response for the given chat conversation",
+          "tags": [
+            "AI Completions"
+          ]
+        }
+      },
+      "/v1/completions": {
+        "post": {
+          "operationId": "LlmController_completions[0]",
+          "parameters": [
+            {
+              "in": "header",
+              "name": "authorization",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "header",
+              "name": "x-api-key",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "in": "header",
+              "name": "x-request-id",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompletionDto"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "description": "Successful completion response"
+            }
+          },
+          "summary": "Creates a completion for the provided prompt and parameters (legacy)",
+          "tags": [
+            "AI Completions"
+          ]
+        }
+      }
+    },
+    "security": [
+      {
+        "authToken": []
+      }
+    ],
+    "servers": [
+      {
+        "url": "/ai"
+      },
+      {
+        "description": "Go Middleware Gateway",
+        "url": "http://host.docker.internal:8085"
+      },
+      {
+        "description": "Local Go Middleware Gateway",
+        "url": "http://localhost:8085"
+      }
+    ],
+    "tags": [
+      {
+        "description": "OpenRouter LLM chat and text completion endpoints",
+        "name": "AI Completions"
+      },
+      {
+        "description": "Developer token budgets and Prometheus metrics",
+        "name": "Usage \u0026 Observability"
+      }
+    ],
+    "x-tyk-api-gateway": {
+      "info": {
+        "dbId": "6a907fb542649000012f6c61",
+        "id": "10d7081a46ac4589527080cf70e7143d",
+        "name": "Kocrete AI Developer Gateway API",
+        "orgId": "6a9064c542649000012f6c58",
+        "state": {
+          "active": true
+        }
+      },
+      "middleware": {
+        "global": {
+          "contextVariables": {
+            "enabled": true
+          },
+          "trafficLogs": {
+            "enabled": true
+          }
+        },
+        "operations": {
+          "LlmController_chatCompletions[0]": {
+            "scopeCheck": {
+              "enabled": false
+            }
+          },
+          "LlmController_chatCompletions[1]": {
+            "scopeCheck": {
+              "enabled": false
+            }
+          },
+          "LlmController_completions[0]": {
+            "scopeCheck": {
+              "enabled": false
+            }
+          },
+          "LlmController_completions[1]": {
+            "scopeCheck": {
+              "enabled": false
+            }
+          },
+          "UsageController_getBudget": {
+            "scopeCheck": {
+              "enabled": false
+            }
+          }
+        }
+      },
+      "server": {
+        "authentication": {
+          "enabled": true,
+          "securitySchemes": {
+            "authToken": {
+              "enabled": true
+            }
+          }
+        },
+        "listenPath": {
+          "strip": true,
+          "value": "/ai/"
+        }
+      },
+      "upstream": {
+        "url": "http://koncrete-middleware-go:8085"
+      }
+    }
+  },
+  "hook_references": [],
+  "is_site": false,
+  "sort_by": 0,
+  "user_group_owners": [],
+  "user_owners": []
+}

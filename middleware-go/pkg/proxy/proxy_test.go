@@ -24,7 +24,6 @@ func TestProxyHandler_MockFlows(t *testing.T) {
 		DefaultModel: "nvidia/nemotron-3.5-lightning:free",
 	}, limiter, metrics)
 
-	// Unauthorized when missing API key
 	{
 		reqBody := `{"model":"nvidia/nemotron-3.5-lightning:free","messages":[{"role":"user","content":"hello"}]}`
 		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewBufferString(reqBody))
@@ -36,7 +35,7 @@ func TestProxyHandler_MockFlows(t *testing.T) {
 		}
 	}
 
-	// Successful mock response with PII redaction
+
 	{
 		reqPayload := tokenizer.CompletionRequest{
 			Model: "nvidia/nemotron-3.5-lightning:free",
@@ -78,7 +77,7 @@ func TestProxyHandler_MockFlows(t *testing.T) {
 		}
 	}
 
-	// PII blocking policy (Nigerian NIN)
+
 	{
 		reqPayload := tokenizer.CompletionRequest{
 			Model: "nvidia/nemotron-3.5-lightning:free",

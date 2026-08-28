@@ -1,27 +1,153 @@
-openapi: 3.0.0
+openapi: 3.0.3
 info:
   title: Koncrete AI Developer Gateway API
-  description: Token-aware AI Gateway with Nigerian NIN/PII sanitization, TPM rate limiting, and OpenRouter upstream proxy.
   version: 1.0.0
+  description: |
+    # 🏛️ Koncrete AI Developer Gateway API Documentation
+
+    A high-performance, token-aware AI Developer Gateway and proxy service designed for LLM routing via **OpenRouter**, **Tyk API Gateway**, and **Custom Go Middleware**.
+
+    ---
+
+    ## 🚀 Key Features
+
+    * **Token-Aware Rate Limiting**: Calculates prompt tokens using Byte-Pair Encoding (BPE) heuristics to enforce Token-per-Minute (TPM) limits and Monthly Token Quotas.
+    * **Sensitive PII & NIN Sanitization**: Inspects incoming message payloads for sensitive Personally Identifiable Information (Emails, Credit Cards with Luhn validation, SSNs, API keys, Nigerian National Identification Numbers).
+    * **Streaming SSE Support**: Native Server-Sent Events support with per-chunk token counting and client flushes.
+    * **Developer Token Budgeting**: Real-time balance queries and monthly usage monitoring via `/api/v1/budget`.
+
+    ---
+
+    ## 🔐 Authentication
+    All requests require a Tyk Developer API Key passed in the `Authorization` header as a Bearer token:
+    ```http
+    Authorization: Bearer <YOUR_DEV_KEY>
+    ```
+
+    ---
+
+    ## 🛡️ PII Policy Modes (`X-PII-Policy` Header)
+    You can control how the Go middleware handles detected sensitive data using the `X-PII-Policy` header:
+    * `REDACT` *(Default)*: Automatically replaces sensitive data with masked placeholders (e.g. `[REDACTED_EMAIL]`, `[REDACTED_NIN]`) before forwarding to the upstream LLM.
+    * `BLOCK`: Immediately rejects requests containing PII with `HTTP 422 Unprocessable Entity` and details of the matched entities.
+    * `AUDIT`: Logs detection metrics to Prometheus without altering the prompt payload.
+
 servers:
   - url: http://localhost:8080/ai
-    description: Tyk API Gateway (Live Gateway)
+    description: Tyk API Gateway (Edge Reverse Proxy)
   - url: http://localhost:8085
-    description: Go Middleware (Direct)
+    description: Go Middleware (Direct Proxy)
   - url: http://localhost:3005
-    description: NestJS AI Service (Direct)
+    description: NestJS AI Service (Backend Proxy)
+
 paths:
   /v1/chat/completions:
     post:
       tags:
         - AI Completions
-      summary: Creates a model response for the given chat conversation
-      description: Proxies request to OpenRouter with automatic Nigerian NIN/PII sanitization and token-aware rate limiting.
+      summary: Create chat completion
+      description: |
+        Generates model responses for a multi-turn chat conversation. Supports standard JSON responses and Server-Sent Events (SSE) streaming.
       parameters:
         - name: X-PII-Policy
           in: header
           required: false
-          description: PII handling mode (REDACT, BLOCK, AUDIT)
+          description: "PII enforcement policy: REDACT (default), BLOCK (returns 422), or AUDIT"
+          schema:
+            type: string
+            enum: [REDACT, BLOCK, AUDIT]
+            default: REDACT
+          example: REDACT
+        - name: X-Request-ID
+          in: header
+          required: false
+          description: Optional client-side trace identifier for request tracking
+          schema:
+            type: string
+          example: "req-98f3b20a-5c12"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompletionDto'
+            examples:
+              StandardChat:
+                summary: Standard Chat Request
+                value:
+                  model: nvidia/nemotron-3.5-lightning:free
+                  messages:
+                    - role: system
+                      content: You are a helpful AI assistant.
+                    - role: user
+                      content: Hello! Can you explain quantum computing in two sentences?
+                  temperature: 0.7
+                  max_tokens: 500
+              StreamingChat:
+                summary: Streaming SSE Chat Request
+                value:
+                  model: nvidia/nemotron-3.5-lightning:free
+                  stream: true
+                  messages:
+                    - role: user
+                      content: Write a haiku about APIs.
+      responses:
+        '200':
+          description: Successful completion response (JSON or SSE stream)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatCompletionResponse'
+            text/event-stream:
+              schema:
+                type: string
+                description: SSE Stream data chunks prefixed with "data: "
+        '401':
+          description: Unauthorized - Missing or invalid Developer API Key
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  message: "Missing API Key. Provide Authorization: Bearer <key>"
+                  type: "authentication_error"
+        '422':
+          description: Unprocessable Entity - Prompt blocked due to PII Policy violation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PIIViolationResponse'
+        '429':
+          description: Too Many Requests - Token-per-Minute (TPM) limit or monthly quota exceeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error:
+                  message: "Rates / Quota exceeded"
+                  type: "rate_limit_error"
+                  code: "token_budget_exceeded"
+        '502':
+          description: Bad Gateway - Upstream OpenRouter or LLM provider error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+        - bearer: []
+
+  /v1/completions:
+    post:
+      tags:
+        - AI Completions
+      summary: Create text completion (Legacy)
+      description: Generates text completions for raw text prompts.
+      parameters:
+        - name: X-PII-Policy
+          in: header
+          required: false
           schema:
             type: string
             enum: [REDACT, BLOCK, AUDIT]
@@ -34,40 +160,21 @@ paths:
               $ref: '#/components/schemas/CompletionDto'
             example:
               model: nvidia/nemotron-3.5-lightning:free
-              messages:
-                - role: system
-                  content: You are a helpful AI assistant.
-                - role: user
-                  content: Hello! My email is dev@koncrete.ai and NIN is 58493021948
+              prompt: "Once upon a time in distributed systems,"
+              max_tokens: 200
       responses:
         '200':
-          description: Successful chat completion response
+          description: Successful text completion response
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  id:
-                    type: string
-                  choices:
-                    type: array
-                    items:
-                      type: object
-                  usage:
-                    type: object
-                    properties:
-                      prompt_tokens:
-                        type: integer
-                      completion_tokens:
-                        type: integer
-                      total_tokens:
-                        type: integer
+                $ref: '#/components/schemas/ChatCompletionResponse'
         '401':
-          description: Missing or unauthorized developer API Key
+          $ref: '#/components/responses/UnauthorizedError'
         '422':
-          description: Prompt blocked due to sensitive PII/NIN policy
+          $ref: '#/components/responses/PIIBlockedError'
         '429':
-          description: Developer Token-per-Minute or monthly budget exceeded
+          $ref: '#/components/responses/RateLimitError'
       security:
         - bearer: []
 
@@ -75,24 +182,22 @@ paths:
     get:
       tags:
         - Usage & Observability
-      summary: Queries developer remaining token budget and monthly consumption
+      summary: Query developer token budget and monthly usage
+      description: |
+        Returns the developer's monthly token budget, current token consumption, and remaining token balance.
       responses:
         '200':
-          description: Current token budget status
+          description: Current developer token budget status
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  monthlyBudget:
-                    type: integer
-                    example: 1000000
-                  usedTokens:
-                    type: integer
-                    example: 42000
-                  remainingTokens:
-                    type: integer
-                    example: 958000
+                $ref: '#/components/schemas/TokenBudgetResponse'
+              example:
+                monthly_budget: 1000000
+                remaining_tokens: 958000
+                tpm_limit: 60000
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
       security:
         - bearer: []
 
@@ -100,14 +205,36 @@ paths:
     get:
       tags:
         - Usage & Observability
-      summary: Prometheus metrics endpoint for Grafana/Prometheus scraper
+      summary: Prometheus metrics export
+      description: Returns Prometheus-formatted metrics including latency histograms, token throughput, and PII detection counters.
       responses:
         '200':
-          description: Prometheus plain text formatted metrics
+          description: Prometheus metrics in text format
           content:
             text/plain:
               schema:
                 type: string
+
+  /healthz:
+    get:
+      tags:
+        - Usage & Observability
+      summary: Gateway health check
+      description: Simple liveness probe returning gateway status.
+      responses:
+        '200':
+          description: Gateway is healthy and running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: healthy
+                  service:
+                    type: string
+                    example: koncrete-ai-gateway
 
 components:
   securitySchemes:
@@ -115,7 +242,36 @@ components:
       type: http
       scheme: bearer
       bearerFormat: API Key
-      description: Enter your Tyk developer API key (e.g. koc_live_...)
+      description: "Enter your Tyk developer API key (e.g. eyJvcmciOiI2...)"
+
+  responses:
+    UnauthorizedError:
+      description: Missing or unauthorized developer API key
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              message: "Missing API Key. Provide Authorization: Bearer <key>"
+              type: "authentication_error"
+    PIIBlockedError:
+      description: Prompt blocked due to sensitive PII/NIN policy violation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/PIIViolationResponse'
+    RateLimitError:
+      description: Developer Token-per-Minute or monthly budget exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            error:
+              message: "Rates / Quota exceeded"
+              type: "rate_limit_error"
+
   schemas:
     ChatMessageDto:
       type: object
@@ -125,31 +281,161 @@ components:
       properties:
         role:
           type: string
+          description: Role of the message author (system, user, assistant, tool)
+          enum: [system, user, assistant, tool]
           example: user
         content:
           type: string
-          example: Hello world
+          description: Contents of the message
+          example: "Hello! Can you help me review this code?"
         name:
           type: string
-          example: Alice
+          description: Optional name identifier for multi-participant chats
+          example: "Developer"
+
     CompletionDto:
       type: object
       properties:
         model:
           type: string
+          description: Model identifier on OpenRouter (e.g. nvidia/nemotron-3.5-lightning:free, meta-llama/llama-3.3-70b-instruct)
           example: nvidia/nemotron-3.5-lightning:free
         messages:
           type: array
+          description: List of conversation messages
           items:
             $ref: '#/components/schemas/ChatMessageDto'
         prompt:
           type: string
+          description: Raw prompt string (for legacy /v1/completions)
+          example: "Once upon a time,"
         max_tokens:
           type: integer
+          description: Maximum number of completion tokens to generate
           example: 500
+          default: 500
         temperature:
           type: number
+          description: Sampling temperature between 0 and 2
           example: 0.7
+          default: 0.7
         stream:
           type: boolean
+          description: Enable Server-Sent Events (SSE) streaming response
           example: false
+          default: false
+
+    ChatCompletionChoice:
+      type: object
+      properties:
+        index:
+          type: integer
+          example: 0
+        message:
+          $ref: '#/components/schemas/ChatMessageDto'
+        finish_reason:
+          type: string
+          example: "stop"
+
+    UsageMetrics:
+      type: object
+      properties:
+        prompt_tokens:
+          type: integer
+          example: 12
+        completion_tokens:
+          type: integer
+          example: 28
+        total_tokens:
+          type: integer
+          example: 40
+
+    ChatCompletionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          example: "chatcmpl-d1d00ced"
+        object:
+          type: string
+          example: "chat.completion"
+        created:
+          type: integer
+          example: 1787925186
+        model:
+          type: string
+          example: "nvidia/nemotron-3.5-lightning:free"
+        choices:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChatCompletionChoice'
+        usage:
+          $ref: '#/components/schemas/UsageMetrics'
+
+    TokenBudgetResponse:
+      type: object
+      properties:
+        monthly_budget:
+          type: integer
+          description: Total monthly token allowance
+          example: 1000000
+        remaining_tokens:
+          type: integer
+          description: Remaining token balance for current billing cycle
+          example: 958000
+        tpm_limit:
+          type: integer
+          description: Token-per-Minute rate limit
+          example: 60000
+
+    PIIMatchDetail:
+      type: object
+      properties:
+        type:
+          type: string
+          example: "NIGERIAN_NIN"
+        value:
+          type: string
+          example: " 12345678901"
+        masked_value:
+          type: string
+          example: "[REDACTED_NIN]"
+        start_index:
+          type: integer
+          example: 15
+        end_index:
+          type: integer
+          example: 27
+
+    PIIViolationResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            type:
+              type: string
+              example: "pii_violation_error"
+            message:
+              type: string
+              example: "Request contains sensitive Personally Identifiable Information (PII) and was blocked by policy."
+            details:
+              type: array
+              items:
+                $ref: '#/components/schemas/PIIMatchDetail'
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            message:
+              type: string
+              example: "An error occurred during request execution"
+            type:
+              type: string
+              example: "invalid_request_error"
+            code:
+              type: string
+              example: "token_budget_exceeded"

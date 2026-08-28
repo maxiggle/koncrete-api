@@ -20,7 +20,7 @@ type EntityType string
 const (
 	EntityEmail       EntityType = "EMAIL"
 	EntityCreditCard  EntityType = "CREDIT_CARD"
-	EntityNIN         EntityType = "NIN" // Nigerian National Identification Number (11 digits)
+	EntityNIN         EntityType = "NIN" 
 	EntitySSN         EntityType = "SSN"
 	EntityPhoneNumber EntityType = "PHONE_NUMBER"
 	EntityAPIKey      EntityType = "API_KEY"
@@ -52,7 +52,6 @@ type Scanner struct {
 func NewScanner() *Scanner {
 	return &Scanner{
 		emailRegex: regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}`),
-		// Matches 11-digit NIN patterns with optional hyphen/space separators (e.g. 12345678901, 123-4567-8901, 1234 5678 901)
 		ninRegex:   regexp.MustCompile(`\b\d{11}\b|\b\d{4}[- ]\d{3}[- ]\d{4}\b|\b\d{3}[- ]\d{4}[- ]\d{4}\b`),
 		ssnRegex:   regexp.MustCompile(`\b\d{3}[- ]?\d{2}[- ]?\d{4}\b`),
 		phoneRegex: regexp.MustCompile(`(?:\+?(\d{1,3}))?[-. (]*(\d{3})[-. )]*(\d{3})[-. ]*(\d{4})(?: *x(\d+))?`),
@@ -65,7 +64,6 @@ func NewScanner() *Scanner {
 	}
 }
 
-// ScanAndProcess inspects the input text, finds PII occurrences, and applies the requested action.
 func (s *Scanner) ScanAndProcess(input string, action ActionType) ScanResult {
 	var matches []DetectionMatch
 
@@ -163,14 +161,12 @@ func (s *Scanner) ScanAndProcess(input string, action ActionType) ScanResult {
 	}
 }
 
-// IsValidNIN validates whether an 11-digit string matches the criteria for a Nigerian National Identification Number.
 func IsValidNIN(nin string) bool {
 	digits := extractDigits(nin)
 	if len(digits) != 11 {
 		return false
 	}
 
-	// Reject repetitive trivial sequences (e.g. 00000000000, 11111111111, 99999999999)
 	allSame := true
 	for i := 1; i < len(digits); i++ {
 		if digits[i] != digits[0] {
@@ -182,7 +178,6 @@ func IsValidNIN(nin string) bool {
 		return false
 	}
 
-	// Reject sequential runs
 	if digits == "12345678901" || digits == "01234567890" || digits == "09876543210" {
 		return false
 	}
@@ -192,7 +187,6 @@ func IsValidNIN(nin string) bool {
 
 func (s *Scanner) applyRedactions(input string, matches []DetectionMatch) string {
 	result := input
-	// Replace in order from longest match or specific placeholder
 	for _, m := range matches {
 		if strings.Contains(result, m.Value) {
 			result = strings.ReplaceAll(result, m.Value, m.MaskedValue)

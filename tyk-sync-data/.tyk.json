@@ -1,0 +1,14 @@
+{
+  "type": "apidef",
+  "files": [
+    {
+      "file": "oas-10d7081a46ac4589527080cf70e7143d.json",
+      "oas": {}
+    }
+  ],
+  "policies": [
+    {
+      "file": "policy-6a90f36542649000012f6c62.json"
+    }
+  ]
+}

@@ -105,11 +105,11 @@ func TestIsValidNIN(t *testing.T) {
 		{"58493021948", true},
 		{"584-9302-1948", true},
 		{"584 9302 1948", true},
-		{"11111111111", false}, // All same digits
-		{"00000000000", false}, // All zeroes
-		{"12345678901", false}, // Sequential
-		{"12345", false},       // Too short
-		{"1234567890123", false}, // Too long
+		{"11111111111", false}, 
+		{"00000000000", false}, 
+		{"12345678901", false}, 
+		{"12345", false},       
+		{"1234567890123", false}, 
 	}
 
 	for _, tt := range tests {
