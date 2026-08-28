@@ -11,70 +11,86 @@ A token-aware AI Gateway and Developer Experience (DX) platform designed for mic
                          │      Client       │
                          │  Web / CLI / App  │
                          └─────────┬─────────┘
-                                   │ Bearer API Key (e.g. koc_live_...)
+                                   │ Bearer Developer Key (Tyk Auth)
                                    ▼
                          ┌───────────────────┐
-                         │    Tyk Gateway    │
+                         │    Tyk Gateway    │ ── [Port 8080 /ai/]
                          │                   │
-                         │ • Authentication  │
-                         │ • Edge Rate Limit │
-                         │ • Request Routing │
+                         │ • Developer Auth  │
+                         │ • Quota & Limits  │
+                         │ • Policy Matcher  │
                          └─────────┬─────────┘
                                    │
                                    ▼
                          ┌───────────────────┐
-                         │  Custom Go        │
+                         │  Custom Go        │ ── [Port 8085]
                          │  Middleware       │
                          │                   │
-                         │ • Token Estimator │
-                         │ • Token Budgets   │
+                         │ • BPE Token Count │
+                         │ • Token TPM Limit │
                          │ • PII Detection   │
-                         │ • Token Rate Limit│
+                         │ • Prometheus Exp. │
                          └─────────┬─────────┘
-                                   │ Sanitized Request & Developer Context
+                                   │ Sanitized Prompt & Developer Context
                                    ▼
                          ┌───────────────────┐
-                         │  NestJS Service   │
+                         │  NestJS Service   │ ── [Port 3005]
                          │                   │
                          │ • OpenRouter Int. │
                          │ • Streaming SSE   │
                          │ • Usage Collector │
-                         │ • Latency & Cost  │
+                         │ • Swagger Docs    │
                          └────┬─────────┬────┘
                               │         │
-               LLM Completion │         │ Records Usage & Metrics
+               LLM Completion │         │ Records Usage & Telemetry
                               ▼         ▼
                  ┌────────────────┐   ┌───────────────┬───────────────┐
                  │   OpenRouter   │   │  PostgreSQL   │  Prometheus   │
-                 │  Free Models   │   │  Usage Logs   │  & Grafana    │
+                 │  Free / Paid   │   │  Usage Logs   │  (:9090) &    │
+                 │     Models     │   │   (:5432)     │Grafana (:3002)│
                  └────────────────┘   └───────────────┴───────────────┘
 ```
 
 ---
 
+## 🗺️ Service Port & UI Map
+
+| Service | Port / URL | Description | Default Credentials |
+| :--- | :--- | :--- | :--- |
+| **Tyk API Gateway** | **`http://localhost:8080/ai/`** | Edge reverse proxy for AI completions | Bearer Developer Key |
+| **Tyk Developer Portal** | **`http://localhost:3001`** | Developer Portal UI, Plans & API Catalog | Public / Admin |
+| **Tyk Dashboard** | **`http://localhost:3000`** | Gateway management & policy console | Dashboard Admin Key |
+| **Grafana Observability** | **`http://localhost:3002`** | Real-time token metrics & latency dashboards | `admin` / `admin` |
+| **Prometheus Scraper** | **`http://localhost:9090`** | Time-series metrics engine | None |
+| **Go Middleware** | **`http://localhost:8085`** | Token estimation, PII scanner & TPM rate limiter | Internal / Gateway |
+| **NestJS AI API** | **`http://localhost:3005`** | Backend AI proxy & Interactive Docs (`/docs`) | None |
+| **PostgreSQL** | **`localhost:5432`** | Database for Tyk Dashboard, Portal & Usage | `tykuser` / `postgres` |
+| **Redis** | **`localhost:6379`** | Distributed rate limiting & Tyk session store | None |
+
+---
+
 ## 🚀 Key Features
 
-1. **Tyk API Gateway**:
-   - Central entrypoint for microservices and developer clients.
-   - Developer API key management and edge request rate limiting.
+1. **Tyk API Gateway & Developer Portal**:
+   - Central authentication gateway validating Bearer Developer Keys.
+   - Developer Portal (`http://localhost:3001`) with live product overview, pricing plans, and interactive OpenAPI specification.
+   - GitOps-driven configuration managed via Tyk Sync in [`tyk-sync-data/`](tyk-sync-data/).
 
 2. **Custom Go Middleware (`middleware-go/`)**:
-   - **Token Estimation**: Computes prompt tokens using BPE / tiktoken heuristics before forwarding.
+   - **BPE Token Estimation**: Pre-calculates prompt tokens using heuristics before forwarding to the LLM.
    - **Token-Aware Rate Limiting**: Enforces developer Token-per-Minute (TPM) and Monthly Token Quotas instead of simple request counters.
-   - **PII Detection & Sanitization**: Inspects incoming prompts for sensitive information (Emails, Credit Cards with Luhn validation, SSNs, API keys, phone numbers). Configurable actions: `REDACT` (default), `BLOCK` (HTTP 422), or `AUDIT`.
+   - **PII & NIN Detection**: Scans prompts for Emails, Credit Cards (with Luhn validation), SSNs, API keys, and Nigerian National Identification Numbers (NIN).
+   - **Flexible PII Modes**: `REDACT` (default), `BLOCK` (returns HTTP 422), or `AUDIT`.
 
 3. **NestJS Service (`src/`)**:
    - Connects to OpenRouter `/v1/chat/completions` and `/v1/completions`.
-   - Native support for free models (e.g. `nvidia/nemotron-3.5-lightning:free`).
-   - Supports both standard JSON and Server-Sent Events (`stream: true`).
-   - Built-in Mock Mode for local offline development.
+   - Native support for Server-Sent Events (`stream: true`) with per-chunk token counting.
+   - Built-in Mock Mode (`MOCK_MODE=true`) for fast offline development and testing.
 
-4. **Usage Tracking & PostgreSQL (`collector/schema.sql`)**:
-   - Captures request ID, developer key, prompt tokens, completion tokens, latency, cost in USD, and PII detection flags.
-   - `/api/v1/budget`: Query developer token balance and monthly usage.
-
-5. **Observability (Prometheus & Grafana)**:
-   - Live dashboards for requests/sec, token throughput, p50/p95/p99 latency, cost analysis, and security PII events.
+4. **Developer Budgets & Observability**:
+   - Query live token balances and consumption via `GET /api/v1/budget`.
+   - Prometheus metrics export via `GET http://localhost:8085/metrics`.
+   - Pre-configured Grafana dashboards at `http://localhost:3002`.
 
 ---
 
@@ -86,91 +102,110 @@ Copy the example environment file:
 cp .env.example .env
 ```
 
-Set your OpenRouter API key (optional; if left empty, the gateway automatically uses the mock LLM engine):
-```bash
-OPENROUTER_API_KEY=sk-or-v1-...
+To enable offline testing without external LLM provider latency:
+```dotenv
+MOCK_MODE=true
 ```
 
-### 2. Launch Stack with Docker Compose
+### 2. Launch Services with Docker Compose
 ```bash
 docker compose up --build -d
 ```
 
-Services will start at:
-- **Tyk Gateway**: `http://localhost:8000`
-- **Go Middleware**: `http://localhost:8080`
-- **NestJS AI Service**: `http://localhost:3000`
-- **Prometheus**: `http://localhost:9090`
-- **Grafana**: `http://localhost:3001` (login: `admin` / `admin`)
-- **PostgreSQL**: `localhost:5432` (db: `koncrete`, user: `postgres`, pass: `postgres`)
+---
+
+## 🔑 Generating a Developer Key
+
+Generate an API key with the **Koncrete AI Developer Tier** policy attached:
+
+```bash
+curl -X POST http://localhost:3000/api/keys \
+  -H "Authorization: 6eda797d660741ab76b9afb3d576f01b" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "alias": "my-developer-key",
+    "org_id": "6a9064c542649000012f6c58",
+    "apply_policies": [
+      "6a90f36542649000012f6c62"
+    ]
+  }'
+```
+*Copy the `key_id` returned in the response for your Bearer token.*
 
 ---
 
 ## 🧪 Testing the API
 
-### 1. Standard Chat Completion (with Automatic PII Redaction)
+### 1. Standard Chat Completion
 ```bash
-curl -X POST http://localhost:8080/v1/chat/completions \
-  -H "Authorization: Bearer koc_live_dev_test_12345" \
+curl -i -X POST http://localhost:8080/ai/v1/chat/completions \
+  -H "Authorization: Bearer <YOUR_KEY_ID>" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "nvidia/nemotron-3.5-lightning:free",
     "messages": [
       {"role": "system", "content": "You are a helpful coding assistant."},
-      {"role": "user", "content": "Send developer credentials to alice@example.com."}
+      {"role": "user", "content": "Hello Koncrete Gateway!"}
     ]
   }'
 ```
 
-### 2. PII Enforcement in BLOCK Mode
+### 2. PII Enforcement in BLOCK Mode (`HTTP 422`)
 ```bash
-curl -X POST http://localhost:8080/v1/chat/completions \
-  -H "Authorization: Bearer koc_live_dev_test_12345" \
+curl -i -X POST http://localhost:8080/ai/v1/chat/completions \
+  -H "Authorization: Bearer <YOUR_KEY_ID>" \
   -H "X-PII-Policy: BLOCK" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "nvidia/nemotron-3.5-lightning:free",
     "messages": [
-      {"role": "user", "content": "My SSN is 987-65-4321"}
+      {"role": "user", "content": "My Nigerian NIN is 12345678901"}
     ]
   }'
 ```
-*Returns `HTTP 422 Unprocessable Entity` with details of the detected entity.*
 
-### 3. Streaming Chat Completion
+### 3. Streaming Chat Completion (SSE)
 ```bash
-curl -N -X POST http://localhost:8080/v1/chat/completions \
-  -H "Authorization: Bearer koc_live_dev_test_12345" \
+curl -N -i -X POST http://localhost:8080/ai/v1/chat/completions \
+  -H "Authorization: Bearer <YOUR_KEY_ID>" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "nvidia/nemotron-3.5-lightning:free",
     "stream": true,
     "messages": [
-      {"role": "user", "content": "Explain quantum computing in three sentences."}
+      {"role": "user", "content": "Write a haiku about microservices."}
     ]
   }'
 ```
 
 ### 4. Check Developer Token Budget
 ```bash
-curl -X GET http://localhost:8080/api/v1/budget \
-  -H "Authorization: Bearer koc_live_dev_test_12345"
+curl -s http://localhost:8085/api/v1/budget \
+  -H "Authorization: Bearer <YOUR_KEY_ID>"
+```
+**Example Response:**
+```json
+{
+  "monthly_budget": 1000000,
+  "remaining_tokens": 1000000,
+  "tpm_limit": 60000
+}
 ```
 
-### 5. View Prometheus Metrics
+### 5. Prometheus Scraper Endpoint
 ```bash
-curl -X GET http://localhost:8080/metrics
+curl -s http://localhost:8085/metrics
 ```
 
 ---
 
 ## 📊 Grafana Observability Dashboards
 
-Navigate to **`http://localhost:3001`** (User: `admin`, Pass: `admin`) to view pre-provisioned dashboards:
-- **Requests / Sec**: Segmented by model and HTTP status code.
-- **Latency Distribution**: Real-time p50, p95, p99 latency graphs.
-- **Token Rates**: Breakdown of prompt vs completion tokens per second.
-- **Security & PII Audits**: Real-time graph of detected PII types and rate limit enforcement events.
+Navigate to **`http://localhost:3002`** (User: `admin`, Pass: `admin`):
+- **Requests / Sec**: Request rates broken down by model and HTTP status code.
+- **Latency Distribution**: Real-time p50, p95, p99 latency histograms.
+- **Token Rates**: Prompt vs completion tokens consumed per second.
+- **Security & PII Audits**: Real-time counter of detected PII types and policy enforcement events.
 
 ---
 
