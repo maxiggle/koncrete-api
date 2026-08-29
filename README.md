@@ -59,6 +59,44 @@ flowchart TD
     Prometheus -->|Data Source| Grafana
 ```
 
+### 🔍 Architectural Deep-Dive: How the System Works
+
+To understand how this architecture solves the challenges of managing microservices at scale, let's walk through the request lifecycle from edge to upstream:
+
+#### 1. The Core Backend Services (The Internal Microservices)
+At the foundation, we have our internal application services—in this case, a **NestJS TypeScript API** and associated databases:
+* **LLM Completion Engine**: Connects to AI model providers (OpenRouter) to generate chat responses and Server-Sent Event (SSE) streams.
+* **Usage & Developer State**: Manages persistent usage records in PostgreSQL and exposes budget query endpoints (`/api/v1/budget`).
+
+#### 2. The Microservices Governance Challenge
+In a realistic production environment, these capabilities often exist across distinct microservices (e.g., an inference service, an account service, and a telemetry service). **We cannot and should not implement authentication, rate limiting, and quota checks individually inside each microservice.** Doing so leads to:
+* **Security Drift**: Inconsistent authentication logic across different programming languages and teams.
+* **Resource Exhaustion**: Malicious or unthrottled traffic reaches internal service containers before being rejected.
+* **Coupling**: Core business logic becomes tangled with gateway-level routing and billing concerns.
+
+#### 3. Centralized Upstream Edge with Tyk API Gateway
+To solve this, **Tyk API Gateway** sits as the unified ingress point at the edge (`:8080`):
+* **Centralized Authentication**: Validates Bearer developer keys against secure session stores in Redis. Unauthenticated traffic is blocked at the perimeter.
+* **Business Policies & Quotas**: Dynamically attaches security policies (e.g., *Developer Free Tier*) with strict request quotas and throughput limits.
+* **Reverse Proxy Routing**: Maps public paths (e.g., `/ai/v1/chat/completions`) and strips prefixes before forwarding to internal services.
+
+#### 4. Custom Go Middleware (AI-Specific Guardrails)
+Tyk forwards validated requests to our high-performance **Go Middleware** (`:8085`) for domain-specific AI processing before the prompt reaches any LLM:
+* **BPE Token Estimation**: Computes prompt tokens on the edge using Byte-Pair Encoding heuristics.
+* **PII & NIN Detection**: Automatically inspects message payloads for sensitive data (Emails, Credit Cards with Luhn validation, SSNs, and Nigerian National Identification Numbers).
+* **Policy Enforcement**: Either redacts sensitive tokens in-flight (`REDACT`) or blocks the prompt with `HTTP 422 Unprocessable Entity` (`BLOCK`).
+* **Distributed Token-per-Minute (TPM) Limiting**: Reserves and settles token budgets atomically in Redis.
+
+#### 5. Self-Service Developer Experience (Tyk Developer Portal)
+Sitting on top of the gateway is the **Tyk Developer Portal** (`:3001`):
+* Packages raw backend endpoints into a clean, public-facing **API Product**.
+* Renders interactive **OpenAPI 3.0 (Swagger) documentation** so developers can inspect schemas and test endpoints in the browser.
+* Enables self-service key requests with auto-approval for tiered pricing plans.
+
+#### 6. End-to-End Observability (Prometheus & Grafana)
+* Go middleware and NestJS emit telemetry to **Prometheus** (`:9090`).
+* **Grafana** (`:3002`) visualizes real-time request rates, token consumption per model, latency histograms (p50/p95/p99), and PII detection events.
+
 ---
 
 ## 🗺️ Service Port & UI Map
